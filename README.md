@@ -2,7 +2,7 @@
 
 A research framework based on legacy FEniCS/DOLFIN for investigating electrical activation, myocardial deformation and closed-loop hemodynamics in an idealized biventricular (BiV) heart with an explicit Purkinje (PJ) network. The project supports investigations of left bundle branch block (LBBB), regional ischemia and cardiac resynchronization therapy (CRT), including biventricular pacing (BiVP) and left bundle branch area pacing (LBBAP) configurations.
 
-This README describes the supplied December 2026 project snapshot. It documents the implemented workflow and distinguishes configuration options from features that still require verification. It is not a validation report.
+This README describes the updated December 2026 repository snapshot. It documents the implemented workflow and distinguishes configuration options from features that still require verification. It is not a validation report.
 
 ## 1. Project overview
 
@@ -12,112 +12,154 @@ This README describes the supplied December 2026 project snapshot. It documents 
 - Finite-element ventricular mechanics with anisotropic passive constitutive behavior and time-varying active stress.
 - Closed-loop systemic and pulmonary circulation, coupled to ventricular mechanics.
 - Regional electrical conduction block, ischemic modifications and external pacing.
-- Isolated EP simulations for electrical calibration before coupled electromechanical simulations.
-- Mesh preprocessing, activation analysis, pressure–volume analysis, displacement extraction, regional strain and bullseye plots.
+- Electrical activation analysis and a separate general EP protocol (`run_EP.py`); the dedicated isolated bidirectional BiV demo is not included in this snapshot.
+- Mesh and fiber utilities, prepared disease markers, activation analysis, pressure–volume analysis, displacement extraction, regional strain and bullseye plots.
 
 Here **bidirectional** specifically refers to the two electrical pathways between myocardium and Purkinje network. It does not imply a fully resolved junctional current-exchange model or establish reciprocal mechano-electric feedback.
 
 ## 2. Directory structure
 
 ```text
-heArt/
+BiV-Ischemia-LBBB-BiVP-LBBAP-Bidirectional--main/
 ├── README.md
-├── __init__.py
-├── BiVMesh/
-│   └── ischemia/
-│       ├── BiV_fibers.h5
-│       ├── biv_idealized3_generalizedv11.hdf5   # mechanics mesh
-│       └── biv_idealized3_generalizedv6.hdf5    # EP mesh
-├── Biv_pj_mesh_coarse/
-│   ├── pj_fiber_biv.csv
-│   └── cv/
-│       ├── pj_fiber_biv.csv                    # terminal coordinates
-│       ├── pj_fiber_biv.hdf5                   # network mesh
-│       ├── PJmarked.hdf5                      # marked network
-│       ├── PJmarked_isch.hdf5                 # network with ischemia mask
-│       ├── endo_LV.csv
-│       ├── 31/                                # alternate network datasets
-│       ├── 294/
-│       ├── 1399/
-│       └── 2800/
-├── demo/
-│   ├── BiVelectromechanics_pj_pctrl_bidirectional.py
-│   └── BiVelectromechanics_pj_pctrl_bidirectional_isolated.py
-├── src/
-│   ├── ep/
-│   ├── mechanics/
-│   ├── preprocessing/
-│   ├── sim_protocols/
-│   ├── postprocessing/
-│   ├── utils/
-│   └── bmark_analytical/
-└── fch.zip                                    # supplementary full-heart archive
+├── Singularity_dolfin2019_msucompbiomechlab  # container definition
+├── fenicstools/                            # bundled Python/C++ package
+│   ├── Probe.py, Interpolation.py, ...
+│   ├── fem/                               # C++ sources and compiled extensions
+│   ├── probe/
+│   └── dofmapplotter/
+├── vtk_py3/                               # empty in supplied archive
+└── heArt/
+    ├── README.md                          # original framework documentation
+    ├── __init__.py
+    ├── BiVMesh/ischemia/
+    │   ├── BiV_fibers.h5
+    │   ├── biv_idealized3_generalizedv11.hdf5  # mechanics
+    │   └── biv_idealized3_generalizedv6.hdf5   # EP
+    ├── Biv_pj_mesh_coarse/
+    │   ├── pj_fiber_biv.csv
+    │   └── cv/
+    │       ├── pj_fiber_biv.csv
+    │       ├── pj_fiber_biv.hdf5
+    │       ├── PJmarked.hdf5
+    │       ├── PJmarked_isch.hdf5
+    │       ├── endo_LV.csv
+    │       ├── 31/
+    │       ├── 294/
+    │       ├── 1399/
+    │       └── 2800/
+    ├── demo/
+    │   └── BiVelectromechanics_pj_pctrl_bidirectional.py
+    └── src/
+        ├── ep/
+        ├── mechanics/
+        ├── sim_protocols/
+        ├── postprocessing/
+        ├── utils/
+        └── bmark_analytical/
 ```
 
-Python package initializers, Git metadata and generated `__pycache__` directories are omitted from this overview. The numeric Purkinje subdirectories are alternative supplied data sets; their names alone do not establish conduction velocities or anatomical block locations. `fch.zip` contains additional `FCHMesh/`, `FCH_pj_mesh/` and source files; it is not needed for the default idealized BiV demo and is not covered by the BiV run instructions below.
+Numeric Purkinje subdirectories identify alternative datasets; their names alone do not establish conduction velocities or block locations. The `1399/` dataset does not contain `PJmarked_isch.hdf5` in this archive. Python caches and Git metadata are omitted. The dedicated `src/preprocessing/` directory, isolated bidirectional demo and `fch.zip` from the earlier snapshot are absent.
 
-## 3. Software environment
+## 3. Software environment — Singularity and FEniCS Tools
 
-Use an existing compatible **legacy FEniCS/DOLFIN** environment, preferably the same container used to generate the original results. This is not a DOLFINx project.
+The intended runtime is **Singularity with legacy FEniCS/DOLFIN 2019.1**, not DOLFINx. The repository contains the definition file `Singularity_dolfin2019_msucompbiomechlab` (not a built SIF image).
 
-Required imports identified in the source include Python, DOLFIN/FEniCS, UFL/FFC, NumPy, SciPy, MPI (`mpi4py`), PETSc (`petsc4py`), VTK, Matplotlib, `tqdm`, `fenicstools` and the custom `vtk_py3` package. Native compiler and MPI-enabled HDF5 support are also relevant to the compiled expressions and parallel mesh I/O.
+### 3.1 Container specification
 
-The archive contains Python 3.6 bytecode caches, but no complete environment specification, container definition or SLURM submission script. Exact compatible versions must be obtained from the original working environment. In particular, `vtk_py3` and `fenicstools` are external dependencies, not packages bundled at the top level of this archive. The previous README referenced a Singularity build file and demonstration scripts that are absent here.
+| Component | Specification in the definition file |
+|---|---|
+| Base image | `quay.io/fenicsproject/stable:current` |
+| Python | Python 3, with Python 3.6 library paths |
+| FEniCS Tools | 2019.1, installed from the upstream release archive |
+| VTK | 9.2.0, compiled with Python bindings |
+| CMake | 3.13.0 |
+| SUNDIALS | 3.2.1, with MPI, OpenMP, LAPACK and PETSc options |
+| Gmsh | 4.12.0 |
+| MPI | MPICH package; check actual runtime implementation |
+| Additional packages | NumPy, SciPy, Matplotlib, pyquaternion, Boost, OpenBLAS, GSL, SWIG, compiler tools |
 
-Example import check, from the extracted project root with its parent on `PYTHONPATH`:
+The source also imports `mpi4py`, `petsc4py`, `tqdm`, `vtk_py3` and FEniCS/UFL components. The base image tag `current` is mutable, so this recipe is not a fully pinned environment. Prefer the existing working SIF and record its checksum and actual package versions. No SIF or SLURM script is included.
+
+### 3.2 FEniCS Tools
+
+The repository bundles `fenicstools/`, including Python wrappers, C++ sources and compiled `cpython-36m-x86_64-linux-gnu.so` extensions. The definition also installs FEniCS Tools 2019.1 into the container. Use one compatible installation and check which one Python imports; the bundled binaries may be incompatible with a different Python, DOLFIN, compiler or MPI ABI.
+
+The forward Purkinje-to-myocardium coupler (`coupleEPandPJ.py`) uses `Probes` to sample Purkinje values at terminal coordinates. The updated reverse coupler (`coupleMyoandPJ_bidirectional.py`) explicitly does **not** use `fenicstools.Probes`; it constructs global vertex tables and a kernel map and assembles reverse current vectors. Other model construction and coupling modules import FEniCS Tools as well.
+
+**Missing dependency:** `vtk_py3/` is empty in the supplied archive. Provide the compatible custom package from the original working environment or bind its parent directory into the container. An empty folder is not a usable installation; in particular, `SetBiVFiber_Quad_PyQ` and `addLVfiber_LDRB` are imported by the mesh utilities.
+
+### 3.3 Build or reuse the container
+
+From the repository root, on a machine that permits Singularity builds:
 
 ```bash
-export PYTHONPATH="$(dirname "$PWD"):${PYTHONPATH:-}"
-python -c 'import dolfin, vtk, vtk_py3, fenicstools, numpy, scipy, mpi4py, petsc4py, matplotlib, tqdm; print(dolfin.__version__)'
+sudo singularity build heart-dolfin2019.sif Singularity_dolfin2019_msucompbiomechlab
 ```
+
+This is an example build command; it has not been executed. On HPC, use your existing image or the site's approved build workflow. The historical recipe may require adjustments if upstream images or download locations have changed.
 
 ## 4. Quick start
 
-### 4.1 Extract and configure
+### 4.1 Launch the existing container
+
+Run the following from the outer repository root. Replace the SIF path with your actual image. The bind layout below is an example matching the demo's `/mnt/Research` imports; adjust for your host filesystem.
 
 ```bash
-unzip heArt.zip
-cd heArt
-export PYTHONPATH="$(dirname "$PWD"):${PYTHONPATH:-}"
-cd demo
-mkdir -p output/baseline
+PROJECT="$PWD"
+IMAGE=/absolute/path/to/heart-dolfin2019.sif
+singularity shell --bind "$PROJECT:/mnt/Research" "$IMAGE"
 ```
 
-Run from `demo/` because the supplied input mesh paths are relative to that directory. Both demos also append machine-specific paths (`/mnt/Research`, `/mnt/Output`, `/mnt/Research/heArt`, `/home/fenicstools`) to `sys.path`. Adjust these for your installation. Ensure the selected case output directory exists and is writable.
-
-**Important:** the export helper deletes existing files in the target case directory and opens `Data.h5` in write mode. Use a new `caseID` for every run you want to preserve; do not reuse the same baseline output directory for isolated and coupled runs.
-
-### 4.2 Isolated EP simulation
+Inside the container:
 
 ```bash
-python BiVelectromechanics_pj_pctrl_bidirectional_isolated.py
+export PYTHONPATH=/mnt/Research:${PYTHONPATH:-}
+cd /mnt/Research/heArt/demo
+python3 -c 'import sys, dolfin, vtk, numpy, scipy, mpi4py, petsc4py; print(sys.version); print(dolfin.__version__)'
+python3 -c 'import fenicstools; from fenicstools import Probes; print(fenicstools.__file__)'
+python3 -c 'import vtk_py3; from vtk_py3 import SetBiVFiber_Quad_PyQ, addLVfiber_LDRB; print(vtk_py3.__file__)'
 ```
 
-This demo has its simulation call enabled. Its runner initializes EP and PJ and advances electrical activation without the full mechanical/hemodynamic time integration. Use it to check baseline activation, conduction block and pacing recruitment before launching an expensive coupled simulation.
+If the container-installed FEniCS Tools should take precedence, configure the Python search path accordingly and verify `fenicstools.__file__`. Bind any external `vtk_py3` installation as needed. The demo also appends `/mnt/Output`, `/mnt/Research/heArt` and `/home/fenicstools`; these are machine-specific paths, not required universal locations. Run from `heArt/demo/` because the mesh paths are relative to it.
 
-### 4.3 Coupled electromechanics
+### 4.2 Select simulation or postprocessing
 
-In `BiVelectromechanics_pj_pctrl_bidirectional.py`, uncomment:
+The supplied demo currently has the simulation call commented out and `compute_activation(...)` enabled. To start a new coupled simulation, enable:
 
 ```python
 run_BiV_ClosedLoop(IODet=IODetails, SimDet=SimDetails)
 ```
 
-Initially comment out `compute_activation(...)` if only running the simulation. In the supplied snapshot, the simulation call is commented and `compute_activation(...)` is enabled; running the file unchanged attempts postprocessing, not a new coupled run.
+Disable `compute_activation(...)` initially if you only want to simulate. Set a new `caseID` to preserve previous results: the export helper removes existing case files and creates `Data.h5` in write mode.
 
-Before a coupled BiV run, resolve the active-region mismatch described in Section 11. Then launch:
+From inside the container:
 
 ```bash
-python BiVelectromechanics_pj_pctrl_bidirectional.py
-# Example MPI launch, using the launcher matching the installed MPI library:
-mpirun -np 4 python BiVelectromechanics_pj_pctrl_bidirectional.py
+python3 BiVelectromechanics_pj_pctrl_bidirectional.py
+# Example small MPI run (use only with a compatible MPI installation):
+mpirun -np 4 python3 BiVelectromechanics_pj_pctrl_bidirectional.py
 ```
 
-These are example launch commands, not tested installation or execution commands. On HPC, use the site-approved MPI/container launcher and validate a short run before increasing resources.
+### 4.3 HPC execution
+
+On a Slurm system, a possible host-side launch pattern is shown below. Use the site-approved MPI/PMI integration and an existing compatible image; the exact MSU launcher, modules, allocation and bind paths were not provided.
+
+```bash
+# From an allocated job, with PROJECT and IMAGE defined as above:
+srun -n 4 singularity exec --bind "$PROJECT:/mnt/Research" "$IMAGE" \
+    bash -c 'export PYTHONPATH=/mnt/Research:${PYTHONPATH:-}; cd /mnt/Research/heArt/demo; python3 BiVelectromechanics_pj_pctrl_bidirectional.py'
+```
+
+Do not nest independent MPI launchers. Verify that all ranks participate in the same communicator before scaling. Keep the SIF, mesh versions, parameter file and MPI rank count with the results. These example commands are not tested on the user's HPC system.
+
+### 4.4 Electrical-only protocol
+
+`heArt/src/sim_protocols/run_EP.py` provides `run_EP(IODet, SimDet)`. It is a separate EP protocol, not a drop-in replacement for the earlier dedicated bidirectional isolated runner. No standalone isolated bidirectional demo is shipped in this version.
 
 ## 5. Input configuration
 
-Both demos define Python dictionaries directly; they do not provide a standalone CLI or JSON configuration loader.
+The demo defines Python dictionaries directly; they do not provide a standalone CLI or JSON configuration loader.
 
 | Dictionary | Purpose |
 |---|---|
@@ -140,7 +182,7 @@ Both demos define Python dictionaries directly; they do not provide a standalone
 | `folderName` | `/` |
 | `caseID` | `baseline` |
 
-Default result location: `demo/output/baseline/`. HDF5 case names refer to internal groups as well as file basenames. Do not rename a file without checking its internal group names.
+Default result location: `heArt/demo/output/baseline/`. HDF5 case names refer to internal groups as well as file basenames. Do not rename a file without checking its internal group names.
 
 ### 5.2 Time and numerical parameters
 
@@ -175,67 +217,23 @@ Nominal field-output spacing is 2.5 ms, corresponding to approximately 320 field
 
 Diffusion coefficients are not measured conduction velocities. The EP excitation variable `phi` is dimensionless; stimulus parameter values should not automatically be interpreted as physical current or voltage units.
 
-## 6. Preprocessing
+## 6. Preprocessing and input data preparation
 
-The default meshes are already supplied in HDF5 form. Preprocessing is needed when changing geometry, conduction networks, block location or ischemic regions. Back up all inputs before modifying them.
+The supplied BiV meshes and Purkinje networks are already converted and marked. This snapshot contains mesh/fiber preprocessing utilities, but not the dedicated `preprocess_PJ.py`, `markPJ.py` and `markMyo.py` scripts from the previous version. Do not invoke those missing modules using this repository alone.
 
-### 6.1 Purkinje conversion
+### 6.1 Myocardial mesh and fiber utilities
 
-`src/preprocessing/preprocess_PJ.py` exposes `preprocess_PJ(PJ_meshfilename, PJ_meshoutfilename)`.
+- `heArt/src/utils/mesh_scale_create_fiberFiles.py`: `create_EDFibers(meshData)` and `create_hdf5File(...)` for fiber and mesh-file preparation; depends on the custom `vtk_py3` package.
+- `heArt/src/utils/mesh_partitionMeshforEP_J.py`: mesh partitioning, segment tags and material properties, including `add_EpiSegments2hdf5`, `add_Segments2hdf5`, `partitionmeshforEP`, `defSubDomain_AHA`, `defSubDomain_Purk_3`, `defCPP_LBBB_Matprop` and `defCPP_Ischemia_Matprop`.
+- `heArt/src/utils/oops_objects_MRC2.py`: mesh loading, marker handling, active-indicator construction and output management.
 
-- Input: VTK XML unstructured grid (`.vtu`) containing two-node line cells and a cell-data array named `strahler_order`.
-- Converts the network to a DOLFIN interval mesh (topological dimension 1, geometric dimension 3).
-- Writes `<output>.hdf5`, including `<case>/branch_order`.
-- Identifies vertices incident to one cell and writes their coordinates to `<output>.csv`. Inspect these endpoints to distinguish actual junctions from the proximal/root endpoint.
+### 6.2 Purkinje network inputs
 
-Example in a separate preprocessing working directory, with an appropriate VTU input and the package on `PYTHONPATH`:
+Use the prepared `PJmarked_isch.hdf5` and its corresponding terminal-coordinate CSV. `createPJmodel2.py` reads the mesh at the selected case group and the datasets `matid`, `branch_order` and `ischemia_mask`. All required datasets must exist even for a baseline configuration. Preserve consistency between the terminal list and the network, and check cell-marker positions visually. The original network generation/conversion workflow is not included here.
 
-```python
-from heArt.src.preprocessing.preprocess_PJ import preprocess_PJ
-preprocess_PJ('network.vtu', 'pj_fiber_biv')
-```
+### 6.3 Disease markers
 
-The top-level BiV data contain converted meshes, not the original network VTU or fractal-tree generation code. The nested full-heart archive contains a separate network VTU.
-
-### 6.2 Mark the conduction block
-
-`src/preprocessing/markPJ.py` exposes `markPJ_cells(IODet, SimDet)`.
-
-```python
-from heArt.src.preprocessing.markPJ import markPJ_cells
-markPJ_cells(
-    {'directory_pj': '.', 'casename_pj': 'pj_fiber_biv'},
-    {'lbbb_location': 2},
-)
-```
-
-The function selects the specified cell index, assigns marker 1, and writes `PJmarked.hdf5` with `matid` and the preserved `branch_order`; `markedcells.pvd` is written for visualization. Check the anatomical location in ParaView. Cell indices are mesh-specific; prefer serial preprocessing and verify the saved mask before parallel simulations. This function overwrites its output and does **not** preserve or generate an ischemia mask.
-
-`createPJmodel2.py` reads `matid`, `branch_order` and `ischemia_mask` from the selected case group. The final network input must include all required datasets, even when running without ischemia. The provided `PJmarked_isch.hdf5` is the default input. A standalone PJ ischemia-marking function is not included in the top-level preprocessing module; preparing new PJ ischemia masks requires an additional verified workflow.
-
-### 6.3 Mark myocardial ischemia
-
-`src/preprocessing/markMyo.py` exposes `markMyo_cells(IODet, SimDet)`. It applies spherical regions `[cx, cy, cz, radius]` to cell midpoints of both EP and mechanics meshes, restricted to the requested material IDs.
-
-```python
-from heArt.src.preprocessing.markMyo import markMyo_cells
-markMyo_cells(
-    {'directory_me': '../BiVMesh/ischemia/',
-     'casename_me': 'biv_idealized3_generalizedv11',
-     'directory_ep': '../BiVMesh/ischemia/',
-     'casename_ep': 'biv_idealized3_generalizedv6'},
-    {'Ischemia_regions': [[-2.29651, -0.30801, -6.58009, 3.5]],
-     'Ischemia_matid': [0, 1, 2]},
-)
-```
-
-Run only on working copies: the function appends `<case>/ischemia_mask` directly to existing HDF5 files. Its fallback reconstructs a file containing only mesh, `matid` and `ischemia_mask`, potentially discarding fiber and boundary fields. Verify all required HDF5 groups afterward. The mask generation does not automatically update the Purkinje ischemia mask.
-
-### 6.4 Mesh fields and fibers
-
-`src/utils/mesh_scale_create_fiberFiles.py` provides `create_EDFibers` and `create_hdf5File`; `mesh_partitionMeshforEP_J.py` contains mesh partitioning, regional tagging and material-field utilities. These are supporting functions rather than a complete geometry-generation CLI.
-
-The BiV mesh loaders in `oops_objects_MRC2.py` read facet boundaries, fiber/sheet/sheet-normal fields (`eF`, `eS`, `eN` or DTI variants), material markers, and additional fields where needed. Circumferential, longitudinal and radial directions (`eC`, `eL`, `eR`) support strain analysis. Check the selected loader's requirements before replacing a mesh.
+The demo records the intended ischemic sphere `[-2.29651, -0.30801, -6.58009, 3.5]` and myocardial material IDs `[0,1,2]`. These values document the intended region; editing them does not regenerate the stored masks. Likewise, `lbbb_location=2` does not automatically re-mark the Purkinje network. To change the region or block location, supply externally prepared HDF5 inputs with consistent marker, mesh, fiber and boundary data. Work on copies and verify the new fields in ParaView or using DOLFIN/HDF5 inspection before solving.
 
 ## 7. Disease and pacing scenarios
 
@@ -254,11 +252,11 @@ The following matrix describes intended experimental configurations, not indepen
 
 ### 7.1 Left bundle branch block
 
-`lbbb=True` enables the conduction modification on marked network cells. `lbbb_delay` multiplies diffusion on cells with `matid=1`: zero suppresses diffusion across those cells and a nonzero fractional value reduces it. It is not a delay in milliseconds. Changing `lbbb_location` alone does not regenerate the network marker file; use the preprocessing workflow and verify the selected cell.
+`lbbb=True` enables the conduction modification on marked network cells. `lbbb_delay` multiplies diffusion on cells with `matid=1`: zero suppresses diffusion across those cells and a nonzero fractional value reduces it. It is not a delay in milliseconds. Changing `lbbb_location` alone does not regenerate the network marker file; prepare a new marker file externally and verify the selected cell.
 
 ### 7.2 Ischemia
 
-`Ischemia=True` enables the prepared regional masks. The myocardial EP implementation scales diffusion in ischemic cells by `Ischemic_ep_factor` (demo: 0.01). The Purkinje EP implementation also scales its marked cells, with an internal default `Ischemic_pj_factor` of 0.1. The mechanics implementation scales passive strain energy and suppresses active stress in ischemic cells. See Section 11 for the passive-stiffness key discrepancy. Region coordinates and material IDs are preprocessing inputs, not automatic mesh regeneration commands.
+`Ischemia=True` enables the prepared regional masks. The myocardial EP implementation scales diffusion in ischemic cells by `Ischemic_ep_factor` (demo: 0.01). The Purkinje EP implementation also scales its marked cells, with an internal default `Ischemic_pj_factor` of 0.1. The mechanics implementation scales passive strain energy and suppresses active stress in ischemic cells. See Section 11 for the passive-stiffness key discrepancy. Region coordinates and material IDs describe the intended preprocessing, not automatic mesh regeneration commands.
 
 ### 7.3 External pacing
 
@@ -346,7 +344,6 @@ For a forward-only control, set `Myo_to_PJ=False`. Compare otherwise identical r
 | File | Responsibility |
 |---|---|
 | `run_BiV_ClosedLoop_pctrl_bidirectional.py` | Full coupled simulation driver |
-| `run_BiV_ClosedLoop_pctrl_bidirectional_isolated.py` | Isolated EP driver |
 | `createEPmodel.py` | Myocardial mesh/model construction and stimulus setup |
 | `createPJmodel2.py` | Purkinje mesh, marker and EP-model construction |
 | `createMEmodel.py` | Mechanics construction helper |
@@ -358,13 +355,7 @@ For a forward-only control, set `Myo_to_PJ=False`. Compare otherwise identical r
 | `run_EP.py` | Additional EP simulation protocol |
 | `README.md` | Legacy protocol documentation; not all referenced scripts are present |
 
-### Preprocessing — `src/preprocessing/`
 
-| File | Responsibility |
-|---|---|
-| `preprocess_PJ.py` | VTU-to-HDF5 conversion, branch order and endpoint export |
-| `markPJ.py` | Mark selected network cell for conduction block |
-| `markMyo.py` | Generate myocardial ischemia masks |
 
 ### Utilities — `src/utils/`
 
@@ -403,7 +394,7 @@ The coupled runner uses the export helper to produce the following principal res
 | `tpt.txt` | Written time points |
 | `FHN/`, `FHN_coarse/`, other VTK outputs | Visualization fields, where written |
 
-Key coupled HDF5 groups include `ME/mesh`, `ME/u_loading`, `ME/u`, `ME/Sactive`, `ME/t_a`, `ME/t_init`, `ME/isActive`, `ME/Eff`, `ME/fstress`, `EP/mesh`, `EP/phi`, `EP/r`, `PJ/mesh`, `PJ/phi` and `PJ/r`. The isolated runner exports the EP and PJ meshes and states rather than the full mechanics solution. Some export-helper files may be created but remain empty or unused by the isolated protocol.
+Key coupled HDF5 groups include `ME/mesh`, `ME/u_loading`, `ME/u`, `ME/Sactive`, `ME/t_a`, `ME/t_init`, `ME/isActive`, `ME/Eff`, `ME/fstress`, `EP/mesh`, `EP/phi`, `EP/r`, `PJ/mesh`, `PJ/phi` and `PJ/r`. 
 
 ### 10.2 Postprocessing workflow
 
@@ -426,7 +417,7 @@ Use the original demo dictionaries and matching `caseID` when processing results
 | `plot_AHA_time_to_systole_comparison` | Regional timing comparison |
 | `bullseye_plot_terminal_nodes`, `bullseye_plot_terminal_nodes_LV14` | Regional Purkinje endpoint distributions |
 
-Example activation export after an EP simulation:
+Example activation export after a simulation containing EP/PJ output:
 
 ```python
 compute_activation(IODet=IODetails, SimDet=SimDetails)
@@ -440,27 +431,26 @@ Case comparisons use `IODetails` directory mappings and `comparison_plot_mode` (
 
 ## 11. Important implementation checks for this snapshot
 
-These are observations from static source inspection, not changes made to the project.
-
-1. **BiV mechanics region mismatch:** the demo sets `active_region=[0,1,2]` with 0=LV, 1=septum and 2=RV. The imported `MEmodel3_debug.py` accepts ventricular regions 1 and 2 and atrial regions 3 and 4 in its active-stress loop, raising `ValueError` for region 0. Reconcile the region mapping with the actual BiV mesh and restore the appropriate ventricular active-stress branch before running the coupled demo. Do not simply remove region 0, which could exclude the LV from contraction.
-2. **Ischemic stiffness parameter spelling:** the demo sets `Ischemic_stiffness_factor=3.0`, whereas the active BiV residual in `MEmodel3_debug.py` reads `ischemic_stiffness_factor` (lowercase initial letter), defaulting to 2.0. Make the key consistent before using this parameter in a sensitivity study.
-3. **Purkinje ischemia scaling:** `EPmodel_cpp2.py` reads `Ischemic_pj_factor`, but `createPJmodel2.py` does not forward it in the shown parameter dictionary. Changing a top-level setting alone may not change the model's default factor of 0.1.
-4. **Pacing switches:** `Native_PJ_pacing` and `CRT_to_PJ` appear in the demos but are not read by the inspected source. Check native stimulation and actual capture rather than relying on these flags. Validate LBB-area stimulation separately from conventional BiVP.
-5. **Mesh safety:** `markPJ_cells` overwrites its target network and does not retain `ischemia_mask`; `markMyo_cells` has a fallback that can discard auxiliary HDF5 data. Work on copies and verify all markers and fiber fields.
-6. **Output safety:** simulation initialization deletes existing case output files; use unique case identifiers and separate isolated/coupled outputs.
-7. **Environment and parallel reproducibility:** exact dependency versions and supported MPI sizes are not specified. Check serial and small-rank runs first, including activation patterns, global vector assembly, mask counts and solver convergence. No full simulation or performance test was performed for this README.
+1. **BiV active-region handling:** the earlier region-0 exception is no longer present in the inspected active-stress loop. The current mapping `{3: 0.2, 4: 0.1}.get(r, 1.0)` allows `[0,1,2]` to receive ventricular active stress. The base is separately tagged by `annulus_region=[3]`. This is a static inspection finding, not evidence of successful mechanics convergence.
+2. **Ischemic stiffness spelling:** the demo sets `Ischemic_stiffness_factor=3.0`, while the BiV residual reads `ischemic_stiffness_factor`, defaulting to 2.0. Reconcile before conducting stiffness sensitivity studies.
+3. **Purkinje ischemia scaling:** `EPmodel_cpp2.py` reads `Ischemic_pj_factor`, but `createPJmodel2.py` does not explicitly forward it. Verify the intended factor reaches the model instead of its internal default of 0.1.
+4. **Pacing switches:** `Native_PJ_pacing` and `CRT_to_PJ` are defined in the demo but are not read by the inspected source. Confirm native stimulation and capture behavior using activation maps.
+5. **Dependency and ABI compatibility:** `vtk_py3/` is empty; provide the original package. Confirm that imported FEniCS Tools and its compiled extensions match the runtime. Record actual Python, DOLFIN, PETSc and MPI versions.
+6. **Output safety:** use unique case identifiers, because simulation initialization clears the existing case files.
+7. **Preprocessing completeness:** the prepared masks are included; the dedicated scripts for generating new masks and converting Purkinje networks are not. Restore those tools separately if changing geometry or pathology locations.
+8. **Parallel reproducibility:** check serial and small-rank runs, forward and reverse capture, global vector assembly and solver convergence before increasing rank count. The reverse coupling implementation explicitly avoids FEniCS Tools Probes, but the forward pathway still uses them.
 
 ## 12. Suggested verification sequence
 
-1. Confirm the environment and mesh/marker consistency, including the LV, septum, RV and annulus material IDs.
-2. Run isolated baseline EP; inspect Purkinje and ventricular activation maps and times.
-3. Compare forward-only and bidirectional EP under identical parameters.
-4. Run LBBB and ischemic cases; verify affected regions and activation changes.
-5. Test BiVP and LBB-area pacing; inspect local and global activation and retrograde capture.
-6. Resolve the mechanics compatibility checks and run coupled baseline; assess pressures, volumes, ejection fractions and cycle convergence.
-7. Run matched disease and pacing cases; compare pump function, global and regional strains and timing.
-8. Archive configuration logs, mesh identifiers, software versions, launch command, MPI rank count and results together.
+1. Check container imports, mesh marker consistency, and LV/septum/RV/annulus IDs.
+2. Inspect baseline Purkinje and ventricular activation times and maps.
+3. Compare forward-only and bidirectional runs with identical settings.
+4. Check LBBB and ischemia masks and resulting electrical activation.
+5. Test BiVP and LBB-area pacing with local and global activation maps and retrograde capture diagnostics.
+6. Assess baseline coupled pressures, volumes, ejection fractions and cycle convergence.
+7. Compare matched disease and pacing cases using pump function, regional strain and mechanical timing.
+8. Archive configurations, mesh identifiers, software versions, container checksum, launch command and MPI rank count with results.
 
 ## 13. Scope and attribution
 
-The original `heArt` README describes a FEniCS-based cardiac simulator. This updated README focuses on the supplied bidirectional BiV/CRT implementation. It does not replace the original simulation code or change any model parameters. The archive does not specify a complete dependency lockfile, license, citation metadata or validated reference dataset; obtain these from the project maintainers before external distribution or publication.
+The original `heArt` README describes a FEniCS-based cardiac simulator. This updated README focuses on the supplied bidirectional BiV/CRT implementation. It does not replace the original simulation code or change any model parameters. The archive supplies a Singularity definition but not a complete dependency lockfile, license, citation metadata or validated reference dataset; obtain these from the project maintainers before external distribution or publication.
