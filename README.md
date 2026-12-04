@@ -83,6 +83,8 @@ The source also imports `mpi4py`, `petsc4py`, `tqdm`, `vtk_py3` and FEniCS/UFL c
 
 ### 3.2 FEniCS Tools
 
+**Upstream repository:** [mikaem/fenicstools](https://github.com/mikaem/fenicstools), developed by Mikael Mortensen and Miroslav Kuchta and distributed under GNU GPL v3 or later. See the [upstream documentation](https://github.com/mikaem/fenicstools/wiki). The upstream project requires a compatible FEniCS installation; use the release specified in the Singularity definition rather than assuming the latest development branch is compatible.
+
 The repository bundles `fenicstools/`, including Python wrappers, C++ sources and compiled `cpython-36m-x86_64-linux-gnu.so` extensions. The definition also installs FEniCS Tools 2019.1 into the container. Use one compatible installation and check which one Python imports; the bundled binaries may be incompatible with a different Python, DOLFIN, compiler or MPI ABI.
 
 The forward Purkinje-to-myocardium coupler (`coupleEPandPJ.py`) uses `Probes` to sample Purkinje values at terminal coordinates. The updated reverse coupler (`coupleMyoandPJ_bidirectional.py`) explicitly does **not** use `fenicstools.Probes`; it constructs global vertex tables and a kernel map and assembles reverse current vectors. Other model construction and coupling modules import FEniCS Tools as well.
